@@ -839,3 +839,71 @@ a.ix-card:hover, a.ix-card:focus-visible { background: #0F1926; outline: none; b
 .ix-hub h2 a:hover { color: var(--teal); }
 .ix-onlist { margin: 0 0 18px; padding-left: 18px; line-height: 1.8; }
 td.rank { color: var(--text-faint); font-family: var(--font-mono); }
+
+/* ================= 23-HOUR MARKET: session line ================= */
+.session-line { margin-top: 6px; font-family: var(--font-mono); font-size: 11.5px; color: var(--text-dim); display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+.session-line a { color: var(--text); text-decoration: none; border-bottom: 1px dotted var(--text-faint); }
+.session-line a:hover { border-bottom-color: var(--teal); }
+.session-line .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-faint); flex: none; }
+.session-regular .dot { background: var(--gain); }
+.session-pre .dot, .session-after .dot { background: var(--amber); }
+.session-overnight .dot { background: #8C7CF0; }
+.session-pause .dot, .session-closed .dot { background: var(--text-faint); }
+@media (max-width: 640px) { .session-line { justify-content: flex-start; } }
+a.status-pill { text-decoration: none; }
+a.status-pill:hover { filter: brightness(1.15); }
+
+/* ================= MARKET BRIEF ================= */
+.brief-card {
+  background: linear-gradient(180deg, rgba(47,216,203,0.06), rgba(47,216,203,0) 60%), var(--bg-panel);
+  border: 1px solid var(--hairline-bright); border-top: 2px solid var(--teal);
+  padding: 16px 20px 14px; margin: 4px 0 18px;
+}
+.brief-card-head { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: baseline; }
+.brief-kicker { font-family: var(--font-label); font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--teal); }
+.brief-when { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-faint); }
+.brief-card-title { font-family: var(--font-label); font-weight: 700; font-size: 22px; line-height: 1.25; letter-spacing: .01em; margin: 6px 0 6px; }
+.brief-card-title a { color: var(--text); text-decoration: none; }
+.brief-card-title a:hover { color: var(--teal); }
+.brief-dek { font-size: 14.5px; line-height: 1.6; color: var(--text-dim); margin: 0 0 10px; }
+.article .brief-dek { font-size: 16px; color: var(--text); }
+.brief-stats { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 12px; }
+.brief-stat { font-family: var(--font-mono); font-size: 12px; color: var(--text-dim); background: var(--bg-inset); border: 1px solid var(--hairline); padding: 3px 8px; white-space: nowrap; }
+.brief-stat b { color: var(--text); font-weight: 600; }
+.brief-stat.tone-up b { color: var(--gain); }
+.brief-stat.tone-down b { color: var(--loss); }
+.brief-top { font-size: 13.5px; color: var(--text-dim); margin: 0 0 8px; }
+.brief-card-foot { margin: 4px 0 12px; }
+.brief-cta { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  border: 1px dashed var(--teal-dim); background: rgba(47,216,203,0.04); padding: 10px 14px; font-size: 13.5px; color: var(--text-dim); line-height: 1.55; }
+.brief-cta > div { flex: 1 1 300px; }
+.brief-cta strong { color: var(--text); }
+.cta-btn { display: inline-block; font-family: var(--font-label); font-weight: 700; font-size: 14px; letter-spacing: .03em;
+  color: #031312; background: var(--teal); padding: 7px 14px; text-decoration: none; white-space: nowrap; border-radius: 2px; }
+.cta-btn:hover { filter: brightness(1.1); }
+.article .cta-btn { color: #031312; }
+.brief-headline { font-family: var(--font-label) !important; font-size: 30px !important; letter-spacing: .01em !important; }
+@media (max-width: 560px) { .brief-headline { font-size: 24px !important; } .brief-card-title { font-size: 19px; } }
+.brief-meta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-family: var(--font-mono); font-size: 12px; color: var(--text-faint); margin: 0 0 14px; }
+.brief-meta .status-pill { margin-top: 0; }
+.brief-sec h2 { margin-top: 28px !important; }
+.brief-items { list-style: none; padding-left: 0 !important; }
+.brief-items li { border-left: 2px solid var(--hairline-bright); padding: 2px 0 2px 12px; }
+.brief-note { font-size: 13.5px !important; border-top: 1px solid var(--hairline); padding-top: 14px; margin-top: 26px !important; }
+.brief-disclaimer { font-size: 12.5px !important; color: var(--text-faint) !important; }
+.brief-tools { display: flex; gap: 8px; flex-wrap: wrap; margin: 18px 0 6px; }
+.brief-tools button { font-family: var(--font-label); font-weight: 600; font-size: 13px; letter-spacing: .02em; color: var(--text);
+  background: var(--bg-panel); border: 1px solid var(--hairline-bright); padding: 6px 12px; cursor: pointer; }
+.brief-tools button:hover { border-color: var(--teal); color: var(--teal); }
+.brief-archive { list-style: none; padding: 0 !important; margin: 0; font-size: 13px !important; }
+.brief-archive li { display: grid; grid-template-columns: 92px 1fr; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--hairline); margin: 0 !important; line-height: 1.45; }
+.brief-archive .d { font-family: var(--font-mono); font-size: 12px; color: var(--text-faint); }
+.brief-archive a { text-decoration: none; }
+.brief-archive .st { font-family: var(--font-label); font-weight: 600; font-size: 11px; letter-spacing: .05em; text-transform: uppercase; margin-right: 6px; }
+.brief-archive .st.up { color: var(--gain); } .brief-archive .st.down { color: var(--loss); } .brief-archive .st.mixed { color: var(--amber); }
+.brief-empty { color: var(--text-faint); font-style: italic; }
+.session-table td:first-child { white-space: nowrap; font-family: var(--font-mono); font-size: 13px; color: var(--text) !important; }
+.brief-hero { margin: 24px 0 6px; padding: 18px 22px 16px; }
+.brief-hero .brief-card-title { font-size: 25px; }
+.brief-hero .brief-dek { max-width: 900px; }
+@media (max-width: 560px) { .brief-hero { margin-top: 14px; padding: 14px 15px 12px; } .brief-hero .brief-card-title { font-size: 20px; } }

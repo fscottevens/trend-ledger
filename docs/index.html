@@ -23,7 +23,7 @@
 <link rel="icon" href="favicon.png" type="image/png">
 <link rel="apple-touch-icon" href="favicon.png">
 <link rel="stylesheet" href="fonts/fonts.css">
-<link rel="stylesheet" href="styles.css?v=7">
+<link rel="stylesheet" href="styles.css?v=8">
 <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2712411276486762"
      crossorigin="anonymous"></script>
 </head>
@@ -70,6 +70,7 @@
       <p class="tagline">Systematic Trend &amp; Momentum Screen &middot; S&amp;P &middot; Nasdaq-100 &middot; Dow</p>
       <nav class="quicknav" aria-label="Main navigation">
         <a href="index.html" class="active" aria-current="page">Screen</a>
+        <a href="brief.html">Brief</a>
         <a href="history.html">History</a>
         <a href="learn.html">Learn</a>
         <a href="methodology.html">Methodology</a>
@@ -79,13 +80,15 @@
     </div>
     <div class="masthead-meta">
       <div>Last refresh: <span id="updated-at">&mdash;</span></div>
-      <div id="market-status" class="status-pill status-unknown"><span class="dot"></span> Market: Loading</div>
+      <a id="market-status" href="brief.html" class="status-pill status-unknown" title="Read today&rsquo;s Market Brief"><span class="dot"></span> Market: Loading</a>
+      <div id="session-status" class="session-line" hidden></div>
     </div>
   </div>
 </header>
 
 <div class="wrap">
 <main id="main-content">
+  <section class="brief-card brief-hero" id="brief-card" aria-label="Today&rsquo;s Market Brief" hidden></section>
   <section class="intro" id="how-it-works">
     <h2>How This Works</h2>
     <p>Roughly 920 U.S.-listed stocks &mdash; every member of the S&amp;P 500, S&amp;P MidCap 400, Nasdaq-100 and the Dow
@@ -97,6 +100,10 @@
     price and volume &mdash; the breakout and relative-strength signals short-term traders watch. <strong>Trend Quality
     &amp; Value</strong> re-ranks the same pool on fundamentals and traditional valuation instead. Why both exist is
     covered in <a href="momentum-vs-value.html">Momentum vs. Value</a>.</p>
+    <p>Every scan also writes the <a href="brief.html"><strong>Market Brief</strong></a>: a short, plain-English read of
+    the market status, breadth, sector leadership and the strongest names, generated from the same numbers. U.S. stocks
+    now trade about 23 hours a day, but the screen and the brief use the official 4:00 p.m. ET close;
+    <a href="23-hour-trading.html">here is why</a>.</p>
     <p>Neither list is a signal to buy or sell anything. Select any stock to see what the company is and precisely why it
     ranked where it did &mdash; every moving average, return period, and criterion met or missed. You can also look up any
     of the ~920 scanned stocks, see how each <a href="indexes/" data-built-only>index</a> is doing, and the <a href="history.html">History</a> page shows every past list and what happened next. If this is your first visit, start with
@@ -233,7 +240,7 @@
   </div>
 </div>
 
-<script src="common.js?v=3"></script>
+<script src="common.js?v=4"></script>
 <script>
 const DATA_URL = 'data/latest.json';
 const REFRESH_MS = 5 * 60 * 1000; // poll for fresh data every 5 minutes
@@ -855,6 +862,20 @@ function updateTicker(data) {
   track.textContent = parts.join('     •     ') + '     •     ';
 }
 
+/* ---------- Market Brief card ----------
+   The brief is written by the scanner (latest.json "brief"). The built site
+   pre-renders it; this keeps it current. */
+function renderBriefCard(data) {
+  const host = document.getElementById('brief-card');
+  if (!host) return;
+  if (data && data.brief) {
+    host.innerHTML = SR.renderBriefCard(data.brief);
+    host.hidden = false;
+  } else if (!host.hasAttribute('data-prerendered')) {
+    host.hidden = true;
+  }
+}
+
 function updateStatus(status) {
   const pill = document.getElementById('market-status');
   if (!pill) return;
@@ -1144,11 +1165,17 @@ function renderFreshness(generatedAt) {
   if (!f || f.level === 'fresh') { host.innerHTML = ''; return; }
   const when = fmtET(f.then);
 
+  /* Since Dec 6, 2026 stocks trade ~23 hours a day, so "market closed" is no
+     longer true after 4 p.m. The screen still runs on the regular session
+     (9:30-4:00 ET) and the official close; say where the market is now. */
+  const sess = SR.marketSession();
+  const sessName = { after: 'after-hours', overnight: 'overnight', pre: 'pre-market' }[sess.key] || 'extended-hours';
   if (f.level === 'closed') {
-    host.innerHTML = '<div class="freshness closed"><strong>Market closed.</strong> Showing the post-close scan from ' +
-      when + '. Updates resume hourly after the next open.</div>';
+    host.innerHTML = '<div class="freshness closed"><strong>Regular session closed.</strong> Showing the closing scan from ' +
+      when + '. The screen runs on the official 4:00 p.m. close, so ' + sessName +
+      ' trading doesn\'t change it. Next update: 9:47 a.m. ET on the next trading day. <a href="23-hour-trading.html">Why</a></div>';
   } else if (f.level === 'opening') {
-    host.innerHTML = '<div class="freshness closed"><strong>Market open.</strong> Showing the previous session\'s ' +
+    host.innerHTML = '<div class="freshness closed"><strong>Regular session open.</strong> Showing the previous session\'s ' +
       'closing scan (' + when + '). The first scan of today publishes shortly before 10:00 ET.</div>';
   } else if (f.level === 'aging') {
     host.innerHTML = '<div class="freshness aging">Last successful scan was <strong>' + fmtAge(f.ageMins) +
@@ -1174,6 +1201,7 @@ async function loadData() {
 
     updateStatus(data.market_status);
     renderFreshness(data.generated_at);
+    renderBriefCard(data);
 
     /* When nothing clears the gate, that is the most important fact on the
        page and it should read as a headline, not a statistic. */
@@ -1239,6 +1267,7 @@ window.addEventListener('hashchange', () => { const t = parseHashTicker(); if (t
   <div class="wrap">
     <nav class="footer-links" aria-label="Footer navigation">
       <a href="index.html">Screen</a>
+      <a href="brief.html">Brief</a>
       <a href="history.html">History</a>
       <a href="learn.html">Learn</a>
       <a href="methodology.html">Methodology</a>
@@ -1250,7 +1279,7 @@ window.addEventListener('hashchange', () => { const t = parseHashTicker(); if (t
       <a href="mailto:stonksrun@gmail.com">Contact</a>
     </nav>
     <div>
-      <strong style="color:var(--text-dim)">Stonks Run</strong> publishes an automated educational stock screen. Nothing on this site is
+      <strong style="color:var(--text-dim)">Stonks Run</strong> publishes an automated educational stock screen and a daily market brief. Nothing on this site is
       investment advice, a recommendation, or an offer to buy or sell any security. Market data may be delayed and may
       contain errors. Frameworks referenced (Minervini, O'Neil, Zanger, Qullamaggie) are simplified approximations built
       from published descriptions and are not endorsed by, affiliated with, or reviewed by their originators. Read our

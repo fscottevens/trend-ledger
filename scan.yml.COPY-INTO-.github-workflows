@@ -37,6 +37,7 @@ on:
       - "docs/**"
       - "!docs/data/**"
       - "tools/build_site.py"
+      - "market_brief.py"
       - "wrangler.jsonc"
 
 permissions:
@@ -85,7 +86,7 @@ jobs:
           git ls-remote --exit-code --heads origin data > /dev/null 2>&1 || rc=$?
           if [ $rc -eq 0 ]; then
             git fetch -q --no-tags --depth=1 origin data || { echo "::error::Could not fetch the data branch."; exit 1; }
-            for f in latest.json history.json universe.json companies.json stocks.json index_members.json; do
+            for f in latest.json history.json universe.json companies.json stocks.json index_members.json briefs.json; do
               if git cat-file -e "FETCH_HEAD:$f" 2>/dev/null; then git show "FETCH_HEAD:$f" > "docs/data/$f"; fi
             done
             echo "Restored scan state from the data branch ($(git log -1 --format=%s FETCH_HEAD))."
@@ -173,6 +174,19 @@ jobs:
           path: fundamentals_cache.json
           key: fundamentals-${{ github.run_id }}-${{ github.run_attempt }}
 
+      # Optional: post the closing Market Brief to Discord. Needs a repository
+      # SECRET named DISCORD_WEBHOOK_URL (Discord > Server Settings >
+      # Integrations > Webhooks > New Webhook > Copy Webhook URL). Without it
+      # this step does nothing. It posts each session's closing brief once
+      # (never an intraday one) and never fails the run. Runs before the state
+      # save so the "posted" mark is kept.
+      - name: Post the closing Market Brief to Discord
+        if: steps.scan.outcome == 'success'
+        continue-on-error: true
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python tools/post_brief.py docs/data/briefs.json
+
       - name: Save scan state to the data branch
         if: steps.scan.outcome == 'success'
         env:
@@ -195,12 +209,12 @@ jobs:
               sys.exit(1)
           EOF
           STATE="$(mktemp -d)"
-          for f in latest.json history.json universe.json companies.json stocks.json index_members.json; do
+          for f in latest.json history.json universe.json companies.json stocks.json index_members.json briefs.json; do
             if [ -f "docs/data/$f" ]; then cp "docs/data/$f" "$STATE/"; fi
           done
           cd "$STATE"
           git init -q -b data
-          git config user.name "trend-ledger-bot"
+          git config user.name "stonks-run-bot"
           git config user.email "actions@users.noreply.github.com"
           git add -A
           git commit -q -m "Scan state $(date -u +'%Y-%m-%d %H:%M UTC')"
@@ -241,15 +255,16 @@ jobs:
         if: steps.scan.outcome == 'success' && env.SITE_HOST != 'cloudflare'
         run: |
           set -e
-          git config user.name "trend-ledger-bot"
+          git config user.name "stonks-run-bot"
           git config user.email "actions@users.noreply.github.com"
 
           # latest.json is the screen itself. The other three are site extras
           # written next to it: history.json (every session's final list +
           # forward returns), universe.json (all scored stocks, for lookup)
-          # and companies.json (profiles; only rewritten when it changes).
+          # companies.json (profiles; only rewritten when it changes) and
+          # briefs.json (one Market Brief per session).
           # stocks.json is a build input and lives only on the data branch.
-          FILES="latest.json history.json universe.json companies.json"
+          FILES="latest.json history.json universe.json companies.json briefs.json"
 
           # Keep our freshly generated scan output aside. If anything else
           # was pushed while this scan was running, we rebuild on top of it
@@ -310,5 +325,6 @@ jobs:
             docs/data/history.json
             docs/data/companies.json
             docs/data/index_members.json
+            docs/data/briefs.json
           retention-days: 30
           if-no-files-found: ignore

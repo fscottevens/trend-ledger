@@ -579,5 +579,177 @@
     return recs;
   };
 
+  /* ---------------- the 23-hour market (23/5) ----------------
+     Since Dec 6, 2026 U.S. stocks trade about 23 hours a day on Nasdaq, NYSE
+     Arca and other venues: an overnight session 9 p.m.-4 a.m. ET (Sunday to
+     Thursday nights), pre-market 4-9:30, the regular session 9:30-4, after
+     hours 4-8, and a one-hour pause 8-9 p.m. The screen and the Market Brief
+     still use the official 4:00 p.m. close; this only labels where the
+     market is right now. Holidays match NYSE_HOLIDAYS in sepa_scanner.py. */
+  SR.NYSE_HOLIDAYS = new Set([
+    '2026-01-01', '2026-01-19', '2026-02-16', '2026-04-03', '2026-05-25', '2026-06-19', '2026-07-03',
+    '2026-09-07', '2026-11-26', '2026-12-25',
+    '2027-01-01', '2027-01-18', '2027-02-15', '2027-03-26', '2027-05-31', '2027-06-18', '2027-07-05',
+    '2027-09-06', '2027-11-25', '2027-12-24'
+  ]);
+  SR.EARLY_CLOSES = new Set(['2026-11-27', '2026-12-24', '2027-11-26']);   // 1:00 p.m. close, after-hours to 5:00
+  function etClock(date) {
+    const f = new Intl.DateTimeFormat('en-US', { timeZone: ET_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    const p = {};
+    f.formatToParts(date).forEach(x => { p[x.type] = x.value; });
+    return { ymd: p.year + '-' + p.month + '-' + p.day, mins: (parseInt(p.hour, 10) % 24) * 60 + parseInt(p.minute, 10) };
+  }
+  function addDays(ymd, n) {
+    const [y, m, d] = ymd.split('-').map(Number);
+    const t = new Date(Date.UTC(y, m - 1, d + n));
+    return t.toISOString().slice(0, 10);
+  }
+  function dow(ymd) { const [y, m, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); }
+  SR.isTradingDay = function (ymd) { const w = dow(ymd); return w !== 0 && w !== 6 && !SR.NYSE_HOLIDAYS.has(ymd); };
+  function nextTradingDay(ymd) { let d = addDays(ymd, 1); for (let i = 0; i < 10 && !SR.isTradingDay(d); i++) d = addDays(d, 1); return d; }
+  function fmtClock(mins) {
+    const h = Math.floor(mins / 60), m = mins % 60, h12 = h % 12 || 12;
+    return h12 + ':' + String(m).padStart(2, '0') + ' ' + (h < 12 ? 'a.m.' : 'p.m.');
+  }
+  function fmtIn(mins) {
+    if (mins < 60) return mins + ' min';
+    const h = Math.floor(mins / 60), m = mins % 60;
+    return h + 'h' + (m ? ' ' + String(m).padStart(2, '0') + 'm' : '');
+  }
+  /* Where the U.S. equity market is at `now`:
+     { key: overnight|pre|regular|after|pause|closed, label, detail, next } */
+  SR.marketSession = function (now) {
+    now = now || new Date();
+    const c = etClock(now), today = c.ymd, mins = c.mins;
+    const trading = SR.isTradingDay(today);
+    const early = SR.EARLY_CLOSES.has(today);
+    const close = early ? 13 * 60 : 16 * 60, postEnd = early ? 17 * 60 : 20 * 60;
+    const tomorrowTrades = SR.isTradingDay(addDays(today, 1));
+    const S = (key, label, detail, nextLabel, nextMins) => ({
+      key, label, detail, next: nextLabel ? nextLabel + (nextMins != null ? ' in ' + fmtIn(nextMins) : '') : '' });
+    const overnightOpens = () => {
+      const d = nextTradingDay(today), eve = addDays(d, -1);
+      const day = eve === today ? 'tonight' : (eve === addDays(today, 1) ? 'tomorrow' : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][dow(eve)]);
+      return 'Overnight trading opens ' + day + ' at 9:00 p.m. ET';
+    };
+    if (trading && mins < 4 * 60) return S('overnight', 'Overnight session', 'Limit orders only; thin liquidity and wide spreads', 'Pre-market', 4 * 60 - mins);
+    if (trading && mins < 9 * 60 + 30) return S('pre', 'Pre-market', '4:00 to 9:30 a.m. ET', 'Opening bell', 9 * 60 + 30 - mins);
+    if (trading && mins < close) return S('regular', 'Regular session', '9:30 a.m. to ' + fmtClock(close) + ' ET' + (early ? ' (early close)' : ''), 'Closing bell', close - mins);
+    if (trading && mins < postEnd) return S('after', 'After hours', 'Until ' + fmtClock(postEnd) + ' ET', tomorrowTrades && !early ? 'Daily pause' : '', tomorrowTrades && !early ? postEnd - mins : null);
+    if (mins >= 21 * 60 && tomorrowTrades) return S('overnight', 'Overnight session', 'Limit orders only; thin liquidity and wide spreads', 'Pre-market', 24 * 60 - mins + 4 * 60);
+    if (trading && tomorrowTrades && mins >= postEnd && mins < 21 * 60) return S('pause', 'Daily pause', 'Exchanges reset from 8 to 9 p.m. ET', 'Overnight session', 21 * 60 - mins);
+    return S('closed', 'Closed', overnightOpens(), '', null);
+  };
+  /* One line for page headers: "U.S. market: Overnight session · Pre-market in 6h 10m" */
+  SR.renderSession = function (el) {
+    if (!el) return;
+    const s = SR.marketSession();
+    el.className = 'session-line session-' + s.key;
+    el.innerHTML = '<span class="dot" aria-hidden="true"></span>U.S. market: <a href="23-hour-trading.html">' + SR.esc(s.label) + '</a>' +
+      (s.next ? ' &middot; ' + SR.esc(s.next) : (s.key === 'closed' ? ' &middot; ' + SR.esc(s.detail) : ''));
+    el.title = s.detail;
+    el.hidden = false;
+  };
+  function autoSession() {
+    const el = document.getElementById('session-status');
+    if (!el) return;
+    SR.renderSession(el);
+    setInterval(() => SR.renderSession(el), 60000);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', autoSession);
+  else autoSession();
+
+  /* ---------------- the Market Brief ----------------
+     Written by market_brief.py with every scan (latest.json "brief", archive
+     in briefs.json). Tickers arrive as [[NVDA]]: they link to the stock page
+     on the built site and open the screen's detail view elsewhere. Must stay
+     in step with render_brief_html() in tools/build_site.py. */
+  /* The nightly email. Paste the beehiiv subscribe-page address here when it
+     exists (roadmap week 2); until then the call to action points at Discord. */
+  SR.NEWSLETTER_URL = '';
+  SR.NEWSLETTER_LAUNCH = 'Monday, January 4';
+  SR.DISCORD_URL = 'https://discord.gg/7vAfMWxgN';
+  SR.briefTickerUrl = function (t) { return SR.stockUrl(t) || ('index.html#t=' + encodeURIComponent(t)); };
+  SR.briefInline = function (text) {
+    const esc = SR.esc;
+    let out = '', pos = 0;
+    const re = /\[\[([A-Z][A-Z0-9.\-]{0,9})\]\]/g;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      out += esc(text.slice(pos, m.index)) + '<a class="tk-link" href="' + esc(SR.briefTickerUrl(m[1])) + '">' + esc(m[1]) + '</a>';
+      pos = m.index + m[0].length;
+    }
+    return out + esc(text.slice(pos));
+  };
+  SR.briefStats = function (b) {
+    return '<div class="brief-stats">' + (b.stats || []).map(s =>
+      '<span class="brief-stat' + (s.tone ? ' tone-' + s.tone : '') + '"><span class="k">' + SR.esc(s.k) + '</span> <b>' +
+      SR.esc(s.v) + '</b></span>').join('') + '</div>';
+  };
+  SR.briefPill = function (b) {
+    const cls = { up: 'status-up', down: 'status-down', mixed: 'status-mixed' }[b.tone] || 'status-unknown';
+    return '<span class="status-pill ' + cls + '"><span class="dot"></span> Market: ' + SR.esc(b.status_label) +
+      (b.streak >= 2 ? ' &middot; day ' + b.streak : '') + '</span>';
+  };
+  SR.newsletterCta = function (compact) {
+    if (SR.NEWSLETTER_URL) {
+      return '<div class="brief-cta"><div><strong>Get the brief by email.</strong> Every trading night, free: the market status, ' +
+        'the strongest stocks and what changed. A two-minute read.</div><a class="cta-btn" href="' + SR.esc(SR.NEWSLETTER_URL) +
+        '" target="_blank" rel="noopener">Subscribe free &rarr;</a></div>';
+    }
+    return '<div class="brief-cta"><div><strong>The nightly email launches ' + SR.esc(SR.NEWSLETTER_LAUNCH) + '.</strong> ' +
+      (compact ? 'Until then, each brief lands in the Discord.' : 'The same brief, in your inbox every trading night, free. Until then, ' +
+      'every closing brief is posted in the Stonks Run Discord.') + '</div><a class="cta-btn" href="' + SR.DISCORD_URL +
+      '" target="_blank" rel="noopener noreferrer">Join the Discord &rarr;</a></div>';
+  };
+  /* Full brief (the /brief page and its archive view). */
+  SR.renderBrief = function (b) {
+    const esc = SR.esc;
+    let h = '<p class="article-eyebrow">Market Brief &middot; ' + esc(SR.fmtDayLong(b.date)) + '</p>' +
+      '<h1 class="brief-headline">' + esc(b.headline) + '</h1>' +
+      '<div class="brief-meta">' + SR.briefPill(b) + '<span>' + esc(b.as_of) + '</span></div>' +
+      '<p class="brief-dek">' + esc(b.dek) + '</p>' + SR.briefStats(b);
+    (b.sections || []).forEach(sec => {
+      h += '<section class="brief-sec" id="' + esc(sec.id) + '"><h2>' + esc(sec.title) + '</h2>';
+      (sec.paras || []).forEach(p => { h += '<p>' + SR.briefInline(p) + '</p>'; });
+      if (sec.items && sec.items.length) h += '<ul class="brief-items">' + sec.items.map(i => '<li>' + SR.briefInline(i.text) + '</li>').join('') + '</ul>';
+      (sec.notes || []).forEach(p => { h += '<p>' + SR.briefInline(p) + '</p>'; });
+      h += '</section>';
+    });
+    h += '<p class="brief-note"><strong>About the 23-hour market.</strong> ' + esc(b.session_note) +
+      ' <a href="23-hour-trading.html">What changed &rarr;</a></p>';
+    h += '<p class="brief-disclaimer">' + esc(b.disclaimer) + '</p>';
+    return h;
+  };
+  /* Home-page card: headline, dek, the numbers, the top three names. */
+  SR.renderBriefCard = function (b) {
+    const esc = SR.esc;
+    const top = (b.top || []).slice(0, 3).map(i => '[[' + i.t + ']]');
+    const lead = b.lead_sector ? esc(b.lead_sector) + ' leads.' : '';
+    return '<div class="brief-card-head"><span class="brief-kicker">Market Brief</span><span class="brief-when">' + esc(b.as_of) + '</span></div>' +
+      '<h2 class="brief-card-title"><a href="brief.html">' + esc(b.headline) + '</a></h2>' +
+      '<p class="brief-dek">' + esc(b.dek) + '</p>' + SR.briefStats(b) +
+      (top.length ? '<p class="brief-top">' + lead + ' Top of the screen: ' + SR.briefInline(top.join(', ')) + '.</p>' : '') +
+      '<div class="brief-card-foot"><a href="brief.html" class="discord-link">Read the full brief &rarr;</a></div>' +
+      SR.newsletterCta(true);
+  };
+  /* Plain text for the newsletter or Discord (same as to_text() in market_brief.py). */
+  SR.briefText = function (b, markdown) {
+    const strip = t => String(t || '').replace(/\[\[([A-Z][A-Z0-9.\-]{0,9})\]\]/g, '$1');
+    const H = t => markdown ? '**' + t + '**' : t.toUpperCase();
+    const L = [H(b.headline), b.as_of, '', b.dek, ''];
+    if (b.stats && b.stats.length) L.push(b.stats.map(s => s.k + ' ' + s.v).join(' · '), '');
+    (b.sections || []).forEach(sec => {
+      L.push(H(sec.title));
+      (sec.paras || []).forEach(p => L.push(strip(p)));
+      (sec.items || []).forEach(i => L.push('- ' + strip(i.text)));
+      (sec.notes || []).forEach(p => L.push(strip(p)));
+      L.push('');
+    });
+    L.push(strip(b.session_note), '', 'Full brief and the screen: ' + (b.url || 'https://stonks.run/brief'), b.disclaimer);
+    return L.join('\n').trim() + '\n';
+  };
+
   global.SR = SR;
 })(window);

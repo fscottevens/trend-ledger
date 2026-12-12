@@ -170,6 +170,10 @@ def setup_logging(verbose: bool = False) -> None:
 @dataclass
 class Config:
     benchmark: str = "SPY"
+    # Index ETFs downloaded alongside the universe for the Market Brief's
+    # "tape" (Nasdaq-100, small caps, the Dow, equal-weight S&P 500). Context
+    # only: they are kept out of the ranking, RS ratings and breadth.
+    tape_tickers: Tuple[str, ...] = ("QQQ", "IWM", "DIA", "RSP")
     lookback_period: str = "15mo"
     extra_tickers: List[str] = field(default_factory=list)
     # Which indexes make up the universe (codes from INDEX_ORDER), and where
@@ -527,8 +531,43 @@ def _batched_daily_download(tickers: List[str], cfg: Config) -> Dict[str, pd.Dat
 
 
 def fetch_daily_history(universe: List[str], cfg: Config) -> Dict[str, pd.DataFrame]:
-    all_tickers = list(dict.fromkeys(universe + [cfg.benchmark]))
+    all_tickers = list(dict.fromkeys(universe + [cfg.benchmark] + list(cfg.tape_tickers)))
     return _batched_daily_download(all_tickers, cfg)
+
+
+def compute_tape(frames: Dict[str, pd.DataFrame], order, overrides: Optional[Dict[str, dict]] = None) -> dict:
+    """Benchmark ETFs for the Market Brief: daily % change, 5- and 20-session
+    returns, and position against the 50/200-day averages and the 52-week
+    high. Built from the same daily bars as everything else. Where an
+    indicator dict is passed in `overrides` (SPY), its close and averages are
+    used, so the brief's numbers always match the market status."""
+    out, as_of = {}, None
+    for t in order:
+        df = frames.get(t)
+        if df is None or "Close" not in getattr(df, "columns", []):
+            continue
+        close = df["Close"].dropna()
+        if len(close) < 2:
+            continue
+        last = float(close.iloc[-1])
+
+        def ret(n):
+            return round((last / float(close.iloc[-1 - n]) - 1.0) * 100.0, 2) if len(close) > n else None
+
+        sma50 = float(close.rolling(50).mean().iloc[-1]) if len(close) >= 50 else None
+        sma200 = float(close.rolling(200).mean().iloc[-1]) if len(close) >= 200 else None
+        ov = (overrides or {}).get(t) or {}
+        if ov:
+            sma50, sma200 = ov.get("sma50", sma50), ov.get("sma200", sma200)
+        hi = float(close.iloc[-252:].max())
+        row = {"close": round(last, 2), "chg": ret(1), "r5": ret(5), "r20": ret(20),
+               "sma50": round(sma50, 2) if sma50 is not None and not np.isnan(sma50) else None,
+               "sma200": round(sma200, 2) if sma200 is not None and not np.isnan(sma200) else None,
+               "hi52": round(hi, 2), "off_high": round((last / hi - 1.0) * 100.0, 2) if hi else None}
+        out[t] = row
+        day = pd.Timestamp(close.index[-1]).date().isoformat()
+        as_of = day if as_of is None or day > as_of else as_of
+    return {"as_of": as_of, "symbols": out} if out else {}
 
 
 def compute_indicators(df: pd.DataFrame) -> Optional[dict]:
@@ -1155,6 +1194,11 @@ def run_scan(cfg: Config) -> Tuple[pd.DataFrame, pd.DataFrame, str, int, int, di
     LOG.info(f"Universe size: {len(universe)} tickers (+ benchmark {cfg.benchmark})")
 
     daily_hist = fetch_daily_history(universe, cfg)
+    # The tape ETFs ride along in the same download but never enter the
+    # ranking: pull them out before indicators, RS ratings and breadth.
+    in_universe = set(universe)
+    tape_frames = {t: daily_hist.pop(t) for t in cfg.tape_tickers
+                   if t in daily_hist and t not in in_universe and t != cfg.benchmark}
     indicators: Dict[str, dict] = {}
     closes: Dict[str, pd.Series] = {}   # for the history tracker + price charts
     for t, df in daily_hist.items():
@@ -1170,6 +1214,15 @@ def run_scan(cfg: Config) -> Tuple[pd.DataFrame, pd.DataFrame, str, int, int, di
 
     rs_ratings = compute_rs_ratings(indicators)
     market_status = market_health(indicators.get(cfg.benchmark))
+    tape = {}
+    try:
+        frames = dict(tape_frames)
+        if cfg.benchmark in daily_hist:
+            frames[cfg.benchmark] = daily_hist[cfg.benchmark]
+        tape = compute_tape(frames, (cfg.benchmark,) + tuple(cfg.tape_tickers),
+                            overrides={cfg.benchmark: indicators.get(cfg.benchmark) or {}})
+    except Exception as e:
+        LOG.warning(f"Index tape skipped: {e}")
 
     non_benchmark = [t for t in indicators if t != cfg.benchmark]
     nan_dollar_vol = sum(1 for t in non_benchmark if np.isnan(indicators[t]["avg_dollar_vol20"]))
@@ -1315,6 +1368,8 @@ def run_scan(cfg: Config) -> Tuple[pd.DataFrame, pd.DataFrame, str, int, int, di
         "benchmark_ok": cfg.benchmark in indicators,
         "session_date": session_dates.mode().iloc[0] if not session_dates.empty else None,
     }
+    if tape:
+        stats["tape"] = tape
 
     extras = {"closes": closes, "benchmark": cfg.benchmark, "membership": membership,
               "index_meta": index_meta(members_doc), "members_doc": members_doc}
@@ -1650,9 +1705,11 @@ def _json_default(o):
 def export_json(section1: pd.DataFrame, section2: pd.DataFrame, market_status: str,
                  total_scored: int, qualifying_count: int, min_needed: int, path: str,
                  stats: Optional[dict] = None, generated_at: Optional[datetime] = None,
-                 list_stats: Optional[Dict[str, dict]] = None) -> None:
+                 list_stats: Optional[Dict[str, dict]] = None, decorate=None) -> dict:
     """Writes the dashboard's data feed - overwrites the SAME file every run
-    (not timestamped) so the website always reads the latest scan."""
+    (not timestamped) so the website always reads the latest scan.
+    `decorate(payload)` may add derived fields (the Market Brief) before the
+    write; it is best-effort and can never stop the screen publishing."""
     stats = stats or {}
     payload = {
         "generated_at": (generated_at or datetime.now(ET)).isoformat(),
@@ -1665,12 +1722,18 @@ def export_json(section1: pd.DataFrame, section2: pd.DataFrame, market_status: s
         "qualifying_count": qualifying_count,
         "min_trend_needed": min_needed,
         # Market-wide context (optional; absent if it could not be computed).
-        **{k: stats[k] for k in ("breadth", "sectors", "industries", "indexes", "spark_dates") if stats.get(k)},
+        **{k: stats[k] for k in ("breadth", "sectors", "industries", "indexes", "spark_dates", "tape") if stats.get(k)},
         "section1": _rows_for_json(section1, "MomentumScore", list_stats),
         "section2": _rows_for_json(section2, "QualityScore", list_stats),
     }
+    if decorate is not None:
+        try:
+            decorate(payload)
+        except Exception as e:
+            LOG.warning(f"Data-feed extras skipped: {e}")
     write_json_atomic(path, payload)
     LOG.info(f"Wrote dashboard data -> {path}")
+    return payload
 
 
 # --------------------------------------------------------------------------
@@ -2201,6 +2264,29 @@ def run_selftest() -> None:
           and "rv" not in s2 and "sp" not in s2 and "m" not in s2)
     json.dumps(det, default=_json_default)   # must serialize without NaN
 
+    # Index tape for the Market Brief: SPY's averages come from its indicator
+    # dict (so the brief matches the market status); ETFs never get ranked.
+    qqq = _make_synthetic_ohlcv(trend=0.0009, vol=0.012, start_price=380, seed=5)
+    tape = compute_tape({"SPY": spy, "QQQ": qqq}, ("SPY", "QQQ", "IWM"), overrides={"SPY": ind_spy})
+    sq = tape.get("symbols", {})
+    c_spy, c_qqq = spy["Close"].dropna(), qqq["Close"].dropna()
+    check("tape covers the ETFs it has data for, skips the rest",
+          set(sq) == {"SPY", "QQQ"} and tape.get("as_of") == pd.Timestamp(c_spy.index[-1]).date().isoformat())
+    check("tape daily change and 20-session return are close-to-close",
+          abs(sq["QQQ"]["chg"] - round((c_qqq.iloc[-1] / c_qqq.iloc[-2] - 1) * 100, 2)) < 1e-9
+          and abs(sq["QQQ"]["r20"] - round((c_qqq.iloc[-1] / c_qqq.iloc[-21] - 1) * 100, 2)) < 1e-9)
+    check("tape uses SPY's indicator averages (brief matches market status)",
+          sq["SPY"]["sma200"] == round(ind_spy["sma200"], 2) and sq["SPY"]["sma50"] == round(ind_spy["sma50"], 2))
+    check("tape ETFs are excluded from the ranking", "QQQ" not in Config().indexes and "RSP" in Config().tape_tickers)
+    json.dumps(tape)
+
+    # Market Brief engine (market_brief.py): its own checks.
+    try:
+        import market_brief
+        failures.extend("brief: " + f for f in market_brief.selftest())
+    except ImportError as e:
+        check(f"market_brief.py importable ({e})", False)
+
     print()
     if failures:
         print(f"SELF-TEST FAILED: {len(failures)} check(s) failed -> {failures}")
@@ -2319,11 +2405,30 @@ def publish(section1: pd.DataFrame, section2: pd.DataFrame, market_status: str, 
             history = None
             LOG.warning(f"History update skipped: {e}")
 
-    export_json(section1, section2, market_status, total, qualifying, min_needed, json_out, stats,
-                generated_at=generated_at, list_stats=list_stats)
+    def add_brief(payload: dict) -> None:
+        # The Market Brief: a plain-English read of this scan (market_brief.py).
+        import market_brief
+        brief = market_brief.build_brief(payload, history)
+        if brief:
+            payload["brief"] = brief
+
+    payload = export_json(section1, section2, market_status, total, qualifying, min_needed, json_out, stats,
+                          generated_at=generated_at, list_stats=list_stats,
+                          decorate=add_brief if write_extras else None)
 
     if not write_extras:
         return
+    if payload.get("brief"):
+        try:
+            import market_brief
+            bpath = os.path.join(data_dir, "briefs.json")
+            archive, changed = market_brief.upsert_archive(market_brief.load_json(bpath), payload["brief"])
+            if changed:
+                write_json_atomic(bpath, archive)
+            LOG.info(f"Market brief: \"{payload['brief']['headline']}\" ({len(archive['days'])} in the archive"
+                     + ("" if changed else "; kept the existing closing brief") + ")")
+        except Exception as e:
+            LOG.warning(f"Could not update briefs.json: {e}")
     if history is not None:
         try:
             write_json_atomic(os.path.join(data_dir, "history.json"), history)

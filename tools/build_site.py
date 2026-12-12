@@ -16,8 +16,11 @@ WHAT IT DOES
   4. Generates one static page per scored stock (/stock/nvda), a stock
      directory (/stock/), and one page per index (/indexes/dow-30, ...), each
      with its own title, description and links.
-  5. Writes sitemap.xml, robots.txt, and Cloudflare's _headers/_redirects.
-  6. Checks that every internal link in dist/ points at a real file.
+  5. Pre-renders the Market Brief (market_brief.py) into the home page and
+     /brief, writes one static page per session (/brief/2026-12-11) and an
+     RSS feed (/brief/feed.xml).
+  6. Writes sitemap.xml, robots.txt, and Cloudflare's _headers/_redirects.
+  7. Checks that every internal link in dist/ points at a real file.
 
 USAGE
     python tools/build_site.py                       # docs/ -> dist/
@@ -47,6 +50,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
 from zoneinfo import ZoneInfo
+
+# market_brief.py lives at the repository root, next to the scanner.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+try:
+    import market_brief as MB
+except Exception as _e:  # the site still builds, just without the brief
+    MB = None
+    print(f"WARNING: market_brief.py not importable ({_e}); building without the Market Brief.")
 
 ET = ZoneInfo("America/New_York")
 
@@ -252,6 +263,20 @@ class SiteData:
         # there is no current data to show for them.
         self.tickers = [u["t"] for u in self.universe]
         self.stock_index = {u["t"]: u["indexes"] for u in self.universe}
+        # Market Brief: today's from latest.json (or built now from the same
+        # data, so the brief is live right after a page-only deploy), plus the
+        # archive of one brief per session from briefs.json.
+        self.brief = self.latest.get("brief")
+        if not self.brief and MB is not None and self.latest.get("session_date"):
+            try:
+                self.brief = MB.build_brief(self.latest, self.history)
+            except Exception as e:
+                warn(f"Could not build the Market Brief from latest.json: {e}")
+        arch = (load_json(data_dir / "briefs.json", {}) or {}).get("days") or []
+        by_date = {d["date"]: d["brief"] for d in arch if isinstance(d, dict) and d.get("date") and d.get("brief")}
+        if self.brief and self.brief.get("date") and self.brief["date"] not in by_date:
+            by_date[self.brief["date"]] = self.brief
+        self.briefs = [by_date[k] for k in sorted(by_date)]
 
     @staticmethod
     def _parse_universe(u: dict, codes: List[str]) -> List[dict]:
@@ -1372,6 +1397,172 @@ class Shell:
 
 
 # --------------------------------------------------------------------------
+# Market Brief (same markup as SR.renderBrief / SR.renderBriefCard in common.js)
+# --------------------------------------------------------------------------
+
+BRIEF_TONE_CLASS = {"up": "status-up", "down": "status-down", "mixed": "status-mixed"}
+
+
+def newsletter_settings(src: Path) -> tuple:
+    """SR.NEWSLETTER_URL / SR.NEWSLETTER_LAUNCH / SR.DISCORD_URL from common.js, so
+    the subscribe link is set in exactly one place."""
+    js = (src / "common.js").read_text(encoding="utf-8") if (src / "common.js").exists() else ""
+    get = lambda k, d: (re.search(rf"SR\.{k}\s*=\s*'([^']*)'", js) or [None, d])[1]
+    return get("NEWSLETTER_URL", ""), get("NEWSLETTER_LAUNCH", "January 4"), get("DISCORD_URL", "https://discord.gg/7vAfMWxgN")
+
+
+def newsletter_cta_html(src: Path, compact: bool) -> str:
+    url, launch, discord = newsletter_settings(src)
+    if url:
+        return ('<div class="brief-cta"><div><strong>Get the brief by email.</strong> Every trading night, free: the market '
+                'status, the strongest stocks and what changed. A two-minute read.</div>'
+                f'<a class="cta-btn" href="{esc(url)}" target="_blank" rel="noopener">Subscribe free &rarr;</a></div>')
+    body = ("Until then, each brief lands in the Discord." if compact else
+            "The same brief, in your inbox every trading night, free. Until then, every closing brief is posted in the "
+            "Stonks Run Discord.")
+    return (f'<div class="brief-cta"><div><strong>The nightly email launches {esc(launch)}.</strong> {body}</div>'
+            f'<a class="cta-btn" href="{esc(discord)}" target="_blank" rel="noopener noreferrer">Join the Discord &rarr;</a></div>')
+
+
+class BriefRenderer:
+    def __init__(self, data: SiteData):
+        pages = {slug(u["t"]) for u in data.universe} | {slug(t) for t in data.records}
+        self.href = lambda t: f"/stock/{slug(t)}" if slug(t) in pages else None
+
+    def inline(self, text: str) -> str:
+        return MB.linkify(text or "", self.href, esc)
+
+    @staticmethod
+    def stats(b: dict) -> str:
+        return '<div class="brief-stats">' + "".join(
+            f'<span class="brief-stat{" tone-" + s["tone"] if s.get("tone") else ""}"><span class="k">{esc(s["k"])}</span> '
+            f'<b>{esc(s["v"])}</b></span>' for s in b.get("stats") or []) + "</div>"
+
+    @staticmethod
+    def pill(b: dict) -> str:
+        cls = BRIEF_TONE_CLASS.get(b.get("tone"), "status-unknown")
+        day = f" &middot; day {b['streak']}" if (b.get("streak") or 0) >= 2 else ""
+        return f'<span class="status-pill {cls}"><span class="dot"></span> Market: {esc(b.get("status_label"))}{day}</span>'
+
+    def full(self, b: dict) -> str:
+        h = [f'<p class="article-eyebrow">Market Brief &middot; {esc(fmt_day_long(b["date"]))}</p>',
+             f'<h1 class="brief-headline">{esc(b["headline"])}</h1>',
+             f'<div class="brief-meta">{self.pill(b)}<span>{esc(b.get("as_of"))}</span></div>',
+             f'<p class="brief-dek">{esc(b.get("dek"))}</p>', self.stats(b)]
+        for sec in b.get("sections") or []:
+            h.append(f'<section class="brief-sec" id="{esc(sec["id"])}"><h2>{esc(sec["title"])}</h2>')
+            h += [f"<p>{self.inline(p)}</p>" for p in sec.get("paras") or []]
+            if sec.get("items"):
+                h.append('<ul class="brief-items">' + "".join(f"<li>{self.inline(i['text'])}</li>" for i in sec["items"]) + "</ul>")
+            h += [f"<p>{self.inline(p)}</p>" for p in sec.get("notes") or []]
+            h.append("</section>")
+        h.append(f'<p class="brief-note"><strong>About the 23-hour market.</strong> {esc(b.get("session_note"))} '
+                 '<a href="/23-hour-trading">What changed &rarr;</a></p>')
+        h.append(f'<p class="brief-disclaimer">{esc(b.get("disclaimer"))}</p>')
+        return "\n".join(h)
+
+    def card(self, b: dict, cta: str) -> str:
+        top = ", ".join(f"[[{i['t']}]]" for i in (b.get("top") or [])[:3])
+        lead = f"{esc(b['lead_sector'])} leads. " if b.get("lead_sector") else ""
+        return (f'<div class="brief-card-head"><span class="brief-kicker">Market Brief</span>'
+                f'<span class="brief-when">{esc(b.get("as_of"))}</span></div>'
+                f'<h2 class="brief-card-title"><a href="/brief">{esc(b["headline"])}</a></h2>'
+                f'<p class="brief-dek">{esc(b.get("dek"))}</p>{self.stats(b)}'
+                + (f'<p class="brief-top">{lead}Top of the screen: {self.inline(top)}.</p>' if top else "")
+                + '<div class="brief-card-foot"><a href="/brief" class="discord-link">Read the full brief &rarr;</a></div>'
+                + cta)
+
+
+def brief_archive_list(briefs: List[dict]) -> str:
+    return "".join(
+        f'<li><span class="d">{esc(fmt_day(b["date"], True))}</span><span><span class="st {esc(b.get("tone") or "")}">'
+        f'{esc(b.get("status_label") or "")}</span><a href="/brief/{esc(b["date"])}">{esc(b.get("headline") or b["date"])}</a>'
+        f"</span></li>" for b in reversed(briefs))
+
+
+def brief_page(b: dict, prev_b: Optional[dict], next_b: Optional[dict], data: SiteData, shell: "Shell",
+               R: BriefRenderer, cta: str) -> str:
+    when = fmt_day(b["date"], True)
+    title = f"{b['headline']} | Market Brief, {when} | Stonks Run"
+    desc = b.get("dek") or b["headline"]
+    if len(desc) > 300:
+        desc = desc[:297].rsplit(" ", 1)[0] + "..."
+    pn = ((f'<a href="/brief/{prev_b["date"]}">&larr; {esc(fmt_day(prev_b["date"], True))}</a>' if prev_b else "<span></span>")
+          + (f'<a href="/brief/{next_b["date"]}">{esc(fmt_day(next_b["date"], True))} &rarr;</a>' if next_b
+             else '<a href="/brief">Latest brief &rarr;</a>'))
+    body = f"""
+    <article class="article col-main">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Screen</a> <span aria-hidden="true">&rsaquo;</span> <a href="/brief">Market Brief</a> <span aria-hidden="true">&rsaquo;</span> <span>{esc(when)}</span></nav>
+    {R.full(b)}
+    {cta}
+    <nav class="next-nav" aria-label="Brief navigation">{pn}</nav>
+    </article>
+    {shell.rail(data)}"""
+    jsonld = {"@context": "https://schema.org", "@type": "Article", "headline": b["headline"][:110],
+              "description": desc, "datePublished": b.get("generated_at"), "dateModified": b.get("generated_at"),
+              "author": {"@type": "Organization", "name": "Stonks Run", "url": f"{shell.site}/about"},
+              "publisher": {"@type": "Organization", "name": "Stonks Run", "url": f"{shell.site}/"},
+              "mainEntityOfPage": f"{shell.site}/brief/{b['date']}", "isAccessibleForFree": True}
+    return shell.page(title=title, desc=desc, path=f"/brief/{b['date']}", body=body, jsonld=jsonld,
+                      active="/brief", og_type="article")
+
+
+def _rfc822(ts: Optional[str]) -> str:
+    try:
+        d = datetime.fromisoformat(ts)
+    except Exception:
+        d = datetime.now(ET)
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=ET)
+    from email.utils import format_datetime
+    return format_datetime(d)
+
+
+def write_brief_feed(out: Path, site: str, briefs: List[dict], R: BriefRenderer) -> None:
+    """RSS 2.0 feed of the closing briefs (newsletter tools and Discord bots read it)."""
+    items = []
+    for b in list(reversed(briefs))[:30]:
+        link = f"{site}/brief/{b['date']}"
+        content = R.full(b).replace('href="/', f'href="{site}/').replace("]]>", "]]&gt;")
+        items.append(f"""  <item>
+    <title>{esc(b['headline'])}</title>
+    <link>{link}</link>
+    <guid isPermaLink="true">{link}</guid>
+    <pubDate>{_rfc822(b.get('generated_at'))}</pubDate>
+    <description><![CDATA[{content}]]></description>
+  </item>""")
+    last = _rfc822(briefs[-1].get("generated_at")) if briefs else _rfc822(None)
+    feed = f"""<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+<channel>
+  <title>Stonks Run Market Brief</title>
+  <link>{site}/brief</link>
+  <atom:link href="{site}/brief/feed.xml" rel="self" type="application/rss+xml"/>
+  <description>A daily, plain-English read of the U.S. stock market from the Stonks Run screen. Educational only, not investment advice.</description>
+  <language>en-us</language>
+  <lastBuildDate>{last}</lastBuildDate>
+{chr(10).join(items)}
+</channel>
+</rss>
+"""
+    (out / "brief").mkdir(exist_ok=True)
+    (out / "brief" / "feed.xml").write_text(feed, encoding="utf-8")
+
+
+def prerender_brief_page(text: str, data: SiteData, R: BriefRenderer) -> str:
+    b = data.brief or (data.briefs[-1] if data.briefs else None)
+    if not b:
+        return text
+    text = re.sub(r'<div id="brief-mount" aria-live="polite">.*?</div>\s*(?=<div class="brief-tools")',
+                  lambda _: f'<div id="brief-mount" aria-live="polite" data-prerendered>{R.full(b)}</div>\n\n      ',
+                  text, count=1, flags=re.S)
+    if data.briefs:
+        text = re.sub(r'(<ul class="brief-archive" id="brief-archive">).*?(</ul>)',
+                      lambda mo: mo.group(1) + brief_archive_list(data.briefs) + mo.group(2), text, count=1, flags=re.S)
+    return text
+
+
+# --------------------------------------------------------------------------
 # Build steps
 # --------------------------------------------------------------------------
 
@@ -1416,6 +1607,14 @@ def rewrite_html(text: str, pages: List[str], site: str, css_url: str, js_url: s
     text = re.sub(r'(<nav class="footer-links".*?<a href="/stock/">Stocks</a>)',
                   r'\1\n        <a href="/indexes/">Indexes</a>', text, count=1, flags=re.S)
     return text
+
+
+def rewrite_page_links(text: str, pages: List[str]) -> str:
+    """'brief.html' -> '/brief' inside scripts (the pages' own links are handled
+    by rewrite_html). Relative links would break on nested pages like /stock/x."""
+    names = "|".join(re.escape(p) for p in sorted(pages, key=len, reverse=True))
+    text = re.sub(r"(?<![\w./-])index\.html(?=[#\"'?])", "/", text)
+    return re.sub(rf"(?<![\w./-])({names})\.html(?=[#\"'?])", lambda mo: "/" + mo.group(1), text)
 
 
 def inject(text: str, head_extra: str, body_extra: str) -> str:
@@ -1464,7 +1663,7 @@ def index_board_html(data: SiteData) -> str:
     return '<div class="ix-board">' + "".join(cards) + "</div>"
 
 
-def prerender_home(text: str, data: SiteData) -> str:
+def prerender_home(text: str, data: SiteData, brief_card: str = "") -> str:
     """Bakes the current lists into index.html. JavaScript re-renders the same
     elements on load, so this only changes what is visible before it runs -
     which is exactly what search engines and slow phones see."""
@@ -1474,9 +1673,12 @@ def prerender_home(text: str, data: SiteData) -> str:
     cls = status_class(L.get("market_status"))
     text = replace_once(text, '<span id="updated-at">&mdash;</span>',
                         f'<span id="updated-at">{fmt_ts_et(L.get("generated_at"))}</span>', "last-refresh")
-    text = replace_once(text, '<div id="market-status" class="status-pill status-unknown"><span class="dot"></span> Market: Loading</div>',
-                        f'<div id="market-status" class="status-pill {cls}"><span class="dot"></span> {STATUS_LABEL[cls]}</div>',
-                        "market status")
+    pill = re.compile(r'(<a id="market-status" href="[^"]*" class="status-pill )status-unknown("[^>]*>'
+                      r'<span class="dot"></span>) Market: Loading(</a>)')
+    if pill.search(text):
+        text = pill.sub(lambda mo: f"{mo.group(1)}{cls}{mo.group(2)} {STATUS_LABEL[cls]}{mo.group(3)}", text, count=1)
+    else:
+        warn("Pre-render: could not find the market status placeholder in index.html; left it to JavaScript.")
     rows = (L.get("section1") or []) + (L.get("section2") or [])
     strip = "     •     ".join(f'{r["ticker"]} {fmt_pct(r.get("pct_chg"))}' for r in rows) + "     •     "
     text = replace_once(text, '<div class="tt-track" id="ticker-track">LOADING FEED&hellip;</div>',
@@ -1488,6 +1690,10 @@ def prerender_home(text: str, data: SiteData) -> str:
     else:
         summary = scan_summary_html(L)
     text = replace_once(text, '<div id="scan-summary"></div>', summary, "scan summary")
+    if brief_card:
+        text = replace_once(text, '<section class="brief-card brief-hero" id="brief-card" aria-label="Today&rsquo;s Market Brief" hidden></section>',
+                            '<section class="brief-card brief-hero" id="brief-card" aria-label="Today&rsquo;s Market Brief" data-prerendered>'
+                            f"{brief_card}</section>", "market brief card")
     if data.index_info:
         text = replace_once(text, '<div id="index-board"></div>',
                             f'<div id="index-board">{index_board_html(data)}</div>', "index scoreboard")
@@ -1501,7 +1707,8 @@ def prerender_home(text: str, data: SiteData) -> str:
 
 
 def write_sitemap(out: Path, site: str, src_sitemap: Path, pages: List[str], stock_slugs: List[str],
-                  session_date: Optional[str], index_slugs: Optional[List[str]] = None) -> int:
+                  session_date: Optional[str], index_slugs: Optional[List[str]] = None,
+                  brief_dates: Optional[List[str]] = None) -> int:
     meta = {}
     if src_sitemap.exists():
         for block in re.findall(r"<url>(.*?)</url>", src_sitemap.read_text(encoding="utf-8"), re.S):
@@ -1516,11 +1723,13 @@ def write_sitemap(out: Path, site: str, src_sitemap: Path, pages: List[str], sto
     for p in ["index"] + sorted(x for x in pages if x not in ("index", "404")):
         path = "/" if p == "index" else "/" + p
         m = meta.get(path, {})
-        lastmod = session_date if path in ("/", "/history") and session_date else m.get("lastmod")
+        lastmod = session_date if path in ("/", "/history", "/brief") and session_date else m.get("lastmod")
         entries.append((path, lastmod, m.get("changefreq") or "monthly", m.get("priority") or "0.5"))
     if index_slugs:
         entries.append(("/indexes/", session_date, "daily", "0.8"))
         entries += [(f"/indexes/{s}", session_date, "daily", "0.7") for s in index_slugs]
+    if brief_dates:
+        entries += [(f"/brief/{d}", d, "monthly", "0.5") for d in brief_dates]
     if stock_slugs:
         entries.append(("/stock/", session_date, "daily", "0.8"))
         entries += [(f"/stock/{s}", session_date, "daily", "0.6") for s in stock_slugs]
@@ -1581,6 +1790,11 @@ def write_cloudflare_files(out: Path, site: str, pages: List[str]) -> None:
 /404.html
   X-Robots-Tag: noindex
 
+# Market Brief RSS feed (rewritten after every scan).
+/brief/feed.xml
+  Content-Type: application/rss+xml; charset=utf-8
+  Cache-Control: public, max-age=300
+
 # Keep the *.workers.dev preview copy out of search results.
 https://:version.:subdomain.workers.dev/*
   X-Robots-Tag: noindex
@@ -1629,9 +1843,14 @@ def main() -> int:
     css_url = f"/styles.css?v={file_hash(src / 'styles.css')}"
     js_url = f"/common.js?v={file_hash(src / 'common.js')}"
 
+    data = SiteData(src / "data")
+    R = BriefRenderer(data) if (MB is not None and data.briefs) else None
+
     cf_token = (os.environ.get("CF_WEB_ANALYTICS_TOKEN") or "").strip()
     gsv = (os.environ.get("GOOGLE_SITE_VERIFICATION") or "").strip()
-    head_extra = "<script>window.SR_STATIC={stockPages:true};</script>"
+    head_extra = ("<script>window.SR_STATIC={stockPages:true" + (",briefPages:true" if R else "") + "};</script>"
+                  + ('\n<link rel="alternate" type="application/rss+xml" title="Stonks Run Market Brief" '
+                     'href="/brief/feed.xml">' if R else ""))
     if re.fullmatch(r"[\w-]{8,128}", gsv):
         head_extra += f'\n<meta name="google-site-verification" content="{esc(gsv)}">'
     body_extra = ""
@@ -1639,15 +1858,15 @@ def main() -> int:
         body_extra = ("<script defer src='https://static.cloudflareinsights.com/beacon.min.js' "
                       f"data-cf-beacon='{{\"token\": \"{cf_token}\"}}'></script>")
 
-    data = SiteData(src / "data")
-
     # 1-2. Rewrite the hand-edited pages.
     for name in pages:
         p = out / f"{name}.html"
         text = rewrite_html(p.read_text(encoding="utf-8"), [x for x in pages if x != "404"], site, css_url, js_url)
         text = inject(text, head_extra, body_extra)
         if name == "index":
-            text = prerender_home(text, data)
+            text = prerender_home(text, data, R.card(data.brief, newsletter_cta_html(src, True)) if (R and data.brief) else "")
+        if name == "brief" and R:
+            text = prerender_brief_page(text, data, R)
         if name == "404":
             text = text.replace('<link rel="canonical" href="https://stonks.run/404.html">', "")
             text = re.sub(r'<meta name="robots" content="[^"]*">', '<meta name="robots" content="noindex">', text)
@@ -1657,8 +1876,8 @@ def main() -> int:
                                 "</script>\n</head>", 1)
         p.write_text(text, encoding="utf-8")
     for js in out.glob("*.js"):
-        js.write_text(re.sub(r"""(["'])data/(\w+\.json)""", r"\1/data/\2", js.read_text(encoding="utf-8")),
-                      encoding="utf-8")
+        text = re.sub(r"""(["'])data/(\w+\.json)""", r"\1/data/\2", js.read_text(encoding="utf-8"))
+        js.write_text(rewrite_page_links(text, [x for x in pages if x != "404"]), encoding="utf-8")
 
     # 3-4. Generated pages.
     shell = Shell(site, (out / "learn.html").read_text(encoding="utf-8"), (src / "index.html").read_text(encoding="utf-8"),
@@ -1690,7 +1909,7 @@ def main() -> int:
         shutil.rmtree(stock_dir)
         for p in out.glob("*.html"):   # no stock pages: drop the nav link and the JS ticker links
             text = (p.read_text(encoding="utf-8").replace('\n        <a href="/stock/">Stocks</a>', "")
-                    .replace("window.SR_STATIC={stockPages:true}", "window.SR_STATIC={stockPages:false}"))
+                    .replace("window.SR_STATIC={stockPages:true", "window.SR_STATIC={stockPages:false"))
             text = re.sub(r'<a class="tk-link" href="/stock/[^"]*">([^<]*)</a>', r"\1", text)
             p.write_text(text, encoding="utf-8")
 
@@ -1712,8 +1931,31 @@ def main() -> int:
             text = re.sub(r'<a href="/indexes/[^"]*"[^>]*data-built-only[^>]*>(.*?)</a>', r"\1", text, flags=re.S)
             p.write_text(text, encoding="utf-8")
 
+    # Market Brief archive: one static page per session, plus the RSS feed.
+    brief_dates: List[str] = []
+    if R:
+        cta = newsletter_cta_html(src, False)
+        (out / "brief").mkdir(exist_ok=True)
+        for i, b in enumerate(data.briefs):
+            prev_b = data.briefs[i - 1] if i > 0 else None
+            next_b = data.briefs[i + 1] if i + 1 < len(data.briefs) else None
+            (out / "brief" / f"{b['date']}.html").write_text(brief_page(b, prev_b, next_b, data, shell, R, cta),
+                                                             encoding="utf-8")
+            brief_dates.append(b["date"])
+        write_brief_feed(out, site, data.briefs, R)
+        # Before the first scan with the brief, the pages' scripts would find no
+        # archive file: seed it from what was built here.
+        if not (out / "data" / "briefs.json").exists():
+            (out / "data").mkdir(exist_ok=True)
+            seed = {"version": 1, "days": [{"date": b["date"], "final": bool(b.get("final")),
+                                            "generated_at": b.get("generated_at"), "brief": b} for b in data.briefs]}
+            (out / "data" / "briefs.json").write_text(json.dumps(seed, separators=(",", ":")), encoding="utf-8")
+    elif MB is not None:
+        warn("No Market Brief yet (the next scan writes one); /brief shows a placeholder.")
+
     # 5. Sitemap, robots, Cloudflare headers/redirects.
-    n_urls = write_sitemap(out, site, src / "sitemap.xml", pages, sorted(seen), data.session_date, index_slugs)
+    n_urls = write_sitemap(out, site, src / "sitemap.xml", pages, sorted(seen), data.session_date, index_slugs,
+                           brief_dates)
     write_cloudflare_files(out, site, pages)
 
     # 6. Link check.
@@ -1721,7 +1963,8 @@ def main() -> int:
     for m in missing[:25]:
         warn(f"Broken internal link: {m}")
     files = sum(1 for p in out.rglob("*") if p.is_file())
-    print(f"Built {out}/: {files} files, {len(seen)} stock pages, {len(index_slugs)} index pages, {n_urls} sitemap URLs, "
+    print(f"Built {out}/: {files} files, {len(seen)} stock pages, {len(index_slugs)} index pages, "
+          f"{len(brief_dates)} brief pages, {n_urls} sitemap URLs, "
           f"session {data.session_date or 'n/a'}"
           + (f", stocks.json detail for {len(data.details)} stocks" if data.details else ", no stocks.json yet"))
     if files > 19000:

@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market Brief — Today&#x27;s Stock Market in Plain English | Stonks Run</title>
+<meta name="description" content="The Stonks Run Market Brief: a daily, plain-English read of the U.S. stock market. Market status, breadth, leading sectors, the strongest stocks on the screen and what would change the read.">
+<link rel="canonical" href="https://stonks.run/brief.html">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#05070A">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Stonks Run">
+<meta property="og:title" content="Market Brief — Today&#x27;s Stock Market in Plain English | Stonks Run">
+<meta property="og:description" content="A daily, plain-English read of the U.S. stock market: market status, breadth, leading sectors and the strongest stocks on the Stonks Run screen.">
+<meta property="og:url" content="https://stonks.run/brief.html">
+<meta property="og:image" content="https://stonks.run/social-card.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Market Brief — Today&#x27;s Stock Market in Plain English | Stonks Run">
+<meta name="twitter:description" content="A daily, plain-English read of the U.S. stock market: market status, breadth, leading sectors and the strongest stocks on the Stonks Run screen.">
+<meta name="twitter:image" content="https://stonks.run/social-card.png">
+
+<link rel="icon" href="favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="favicon.png">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="styles.css?v=8">
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2712411276486762"
+     crossorigin="anonymous"></script>
+</head>
+<body>
+<a href="#main-content" class="skip-link">Skip to main content</a>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "CollectionPage",
+  "name": "Stonks Run Market Brief",
+  "description": "A daily, plain-English read of the U.S. stock market generated from the Stonks Run screen.",
+  "url": "https://stonks.run/brief.html",
+  "isPartOf": {"@type": "WebSite", "name": "Stonks Run", "url": "https://stonks.run/"},
+  "publisher": {"@type": "Organization", "name": "Stonks Run", "url": "https://stonks.run/"},
+  "inLanguage": "en-US",
+  "isAccessibleForFree": true
+}
+</script>
+<header class="masthead">
+  <div class="wrap masthead-inner">
+    <div>
+      <a href="index.html" class="wordmark">Stonks<span> Run</span></a>
+      <p class="tagline">Systematic Trend &amp; Momentum Screen &middot; S&amp;P &middot; Nasdaq-100 &middot; Dow</p>
+      <nav class="quicknav" aria-label="Main navigation">
+        <a href="index.html">Screen</a>
+        <a href="brief.html" class="active" aria-current="page">Brief</a>
+        <a href="history.html">History</a>
+        <a href="learn.html">Learn</a>
+        <a href="methodology.html">Methodology</a>
+        <a href="about.html">About</a>
+        <a href="https://discord.gg/7vAfMWxgN" target="_blank" rel="noopener noreferrer">Discord</a>
+      </nav>
+    </div>
+    <div class="masthead-meta">
+      <div id="session-status" class="session-line" hidden></div>
+    </div>
+  </div>
+</header>
+
+<main id="main-content">
+<div class="wrap">
+  <div class="layout">
+    <article class="article col-main">
+      <div id="brief-mount" aria-live="polite">
+        <p class="article-eyebrow">Market Brief</p>
+        <h1 class="brief-headline">Today&rsquo;s market, in plain English</h1>
+        <p class="brief-empty" id="brief-loading">Loading the latest brief&hellip;</p>
+      </div>
+
+      <div class="brief-tools" id="brief-tools" hidden>
+        <a class="cta-btn" id="share-x" href="https://x.com/intent/post" target="_blank" rel="noopener noreferrer">Share on X</a>
+        <button type="button" id="copy-text">Copy as text</button>
+        <button type="button" id="copy-link">Copy link</button>
+        <span id="copy-status" role="status" class="brief-when"></span>
+      </div>
+
+      <div id="brief-cta"></div>
+
+      <h2 id="archive">Past briefs</h2>
+      <p>One brief per trading session: the last one written after the 4:00 p.m. ET close. Intraday versions are replaced
+      as the session goes on, so the record always holds the closing read.</p>
+      <ul class="brief-archive" id="brief-archive"><li class="brief-empty">The archive starts with the first brief.</li></ul>
+
+      <h2 id="how">How the brief is written</h2>
+      <p>The brief is generated automatically from the same scan as the screen, with fixed rules: the market status comes
+      from where SPY sits against its 50-day and 200-day moving averages; breadth from how many of the roughly 920 stocks
+      we track are above their own averages and at new highs or lows; leadership from the share of each sector that clears
+      the screen&rsquo;s <a href="trend-template.html">Trend Template</a> gate. Every sentence traces back to a number you
+      can check on the <a href="index.html">screen</a> or the <a href="history.html">History</a> page.</p>
+      <p>Nobody edits it and nobody picks the stocks it names: they are simply the highest-ranked names on the screen.
+      It describes what the data shows. It is not a forecast, and it is not a recommendation to buy or sell anything. The
+      full rules are in the <a href="methodology.html#brief">methodology</a>.</p>
+    </article>
+
+    <aside class="rail">
+      <div class="rail-card">
+        <h3>What the status means</h3>
+        <ul>
+          <li><strong style="color:var(--gain)">Confirmed Uptrend</strong>: SPY is above its 50-day average, and the 50-day
+          is above the 200-day.</li>
+          <li><strong style="color:var(--amber)">Mixed</strong>: SPY is above its 200-day average, but not in that full
+          uptrend stack.</li>
+          <li><strong style="color:var(--loss)">Under Pressure</strong>: SPY is below its 200-day average.</li>
+        </ul>
+      </div>
+      <div class="rail-card">
+        <h3>The 23-hour market</h3>
+        <p>U.S. stocks now trade from Sunday 9 p.m. to Friday 8 p.m. ET. The brief still reads the official 4:00 p.m.
+        close.</p>
+        <a href="23-hour-trading.html" class="discord-link">What changed and why &rarr;</a>
+      </div>
+      <div class="rail-card">
+        <h3>The Screen</h3>
+        <p>Every stock named in the brief, ranked and explained criterion by criterion.</p>
+        <a href="index.html" class="discord-link">Open the screen &rarr;</a>
+      </div>
+      <div class="rail-card">
+        <h3>Community</h3>
+        <p>Each closing brief is posted in the Discord, along with discussion of the screen and the frameworks.</p>
+        <a href="https://discord.gg/7vAfMWxgN" target="_blank" rel="noopener noreferrer" class="discord-link">Join the Discord &rarr;</a>
+      </div>
+    </aside>
+  </div>
+</div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <nav class="footer-links" aria-label="Footer navigation">
+      <a href="index.html">Screen</a>
+      <a href="brief.html">Brief</a>
+      <a href="history.html">History</a>
+      <a href="learn.html">Learn</a>
+      <a href="methodology.html">Methodology</a>
+      <a href="about.html">About</a>
+      <a href="privacy.html">Privacy Policy</a>
+      <a href="privacy.html#choices" data-consent-link>Privacy &amp; cookie settings</a>
+      <a href="terms.html">Terms &amp; Disclaimer</a>
+      <a href="https://discord.gg/7vAfMWxgN" target="_blank" rel="noopener noreferrer">Discord</a>
+      <a href="mailto:stonksrun@gmail.com">Contact</a>
+    </nav>
+    <div>
+      <strong style="color:var(--text-dim)">Stonks Run</strong> publishes an automated educational stock screen and a daily market brief. Nothing on this site is
+      investment advice, a recommendation, or an offer to buy or sell any security. Market data may be delayed and may
+      contain errors. Frameworks referenced (Minervini, O'Neil, Zanger, Qullamaggie) are simplified approximations built
+      from published descriptions and are not endorsed by, affiliated with, or reviewed by their originators. Read our
+      <a href="terms.html">Terms &amp; Disclaimer</a> and <a href="methodology.html">documented limitations</a> before
+      relying on anything here.
+    </div>
+    <div style="margin-top:10px">&copy; 2026 Stonks Run. Contact: <a href="mailto:stonksrun@gmail.com">stonksrun@gmail.com</a></div>
+  </div>
+</footer>
+<script src="common.js?v=4"></script>
+<script>
+/* The Market Brief page. Shows today's brief from latest.json, or an archived
+   one from briefs.json (brief.html#d=YYYY-MM-DD). The built site pre-renders
+   today's brief and has one static page per session (/brief/YYYY-MM-DD). */
+(function () {
+  'use strict';
+  const mount = document.getElementById('brief-mount');
+  const tools = document.getElementById('brief-tools');
+  const statusEl = document.getElementById('copy-status');
+  const STATIC = !!(window.SR_STATIC && window.SR_STATIC.briefPages);
+  let current = null, archive = null;
+
+  document.getElementById('brief-cta').innerHTML = SR.newsletterCta(false);
+
+  const pageUrl = b => STATIC ? 'https://stonks.run/brief/' + b.date : 'https://stonks.run/brief.html#d=' + b.date;
+  function show(b) {
+    current = b;
+    mount.innerHTML = SR.renderBrief(b);
+    tools.hidden = false;
+    document.getElementById('share-x').href = 'https://x.com/intent/post?text=' + encodeURIComponent(b.social || b.headline);
+    document.title = b.headline + ' | Stonks Run Market Brief';
+  }
+  function hashDate() {
+    const m = /^#d=(\d{4}-\d{2}-\d{2})$/.exec(location.hash || '');
+    return m ? m[1] : null;
+  }
+  function renderArchive() {
+    const host = document.getElementById('brief-archive');
+    const days = ((archive && archive.days) || []).slice().reverse();
+    if (!days.length) return;
+    host.innerHTML = days.map(d => {
+      const b = d.brief || {};
+      const href = STATIC ? '/brief/' + d.date : 'brief.html#d=' + d.date;
+      return '<li><span class="d">' + SR.esc(SR.fmtDay(d.date, true)) + '</span><span><span class="st ' + SR.esc(b.tone || '') + '">' +
+        SR.esc(b.status_label || '') + '</span><a href="' + SR.esc(href) + '">' + SR.esc(b.headline || d.date) + '</a></span></li>';
+    }).join('');
+  }
+  function flash(msg) { statusEl.textContent = msg; setTimeout(() => { statusEl.textContent = ''; }, 2500); }
+  async function copy(text) {
+    try { await navigator.clipboard.writeText(text); flash('Copied.'); }
+    catch (e) { flash('Copy failed: select the text and copy it instead.'); }
+  }
+  document.getElementById('copy-text').addEventListener('click', () => { if (current) copy(SR.briefText(current, true)); });
+  document.getElementById('copy-link').addEventListener('click', () => { if (current) copy(pageUrl(current)); });
+
+  async function load() {
+    const want = hashDate();
+    const [lat, arc] = await Promise.allSettled([SR.fetchJSON('data/latest.json'), SR.fetchJSON('data/briefs.json')]);
+    if (arc.status === 'fulfilled') { archive = arc.value; renderArchive(); }
+    const byDate = d => ((archive && archive.days) || []).find(x => x.date === d);
+    if (want && byDate(want)) { show(byDate(want).brief); return; }
+    if (lat.status === 'fulfilled' && lat.value.brief) { show(lat.value.brief); return; }
+    const last = archive && archive.days && archive.days[archive.days.length - 1];
+    if (last) { show(last.brief); return; }
+    if (!mount.hasAttribute('data-prerendered')) {
+      const el = document.getElementById('brief-loading');
+      if (el) el.textContent = 'The first Market Brief publishes with the next scheduled scan.';
+    }
+  }
+  window.addEventListener('hashchange', load);
+  load();
+})();
+</script>
+</body>
+</html>
